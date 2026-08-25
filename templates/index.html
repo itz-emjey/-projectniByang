@@ -1,0 +1,565 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Schoolwork Organizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <h1><i data-lucide="graduation-cap"></i> Schoolwork Organizer</h1>
+      <div class="header-subtitle">Track, organize and never miss a deadline</div>
+      <div class="header-date"><i data-lucide="calendar" style="width:12px;height:12px;display:inline;vertical-align:-2px;"></i> {{ today.strftime('%A, %B %d, %Y') }}</div>
+    </div>
+    <nav class="nav-links">
+      <a href="{{ url_for('index') }}" class="active-nav"><i data-lucide="layout-dashboard"></i> <span>Dashboard</span></a>
+      <a href="{{ url_for('calendar_view') }}"><i data-lucide="calendar-days"></i> <span>Calendar</span></a>
+      <a href="{{ url_for('export') }}"><i data-lucide="download"></i> <span>Export</span></a>
+      <button class="theme-toggle" onclick="toggleTheme()" title="Toggle dark mode"><i data-lucide="moon"></i></button>
+    </nav>
+  </header>
+
+  {% if request.args.get('uploaded') %}
+    <div class="flash" id="flashMsg">
+      <i data-lucide="check-circle-2"></i>
+      <span>{{ request.args.get('uploaded') }} file(s) uploaded successfully.</span>
+      <button class="flash-dismiss" onclick="dismissFlash()" title="Dismiss"><i data-lucide="x"></i></button>
+    </div>
+  {% endif %}
+
+  {% set total = works|length %}
+  {% set done_count = works|selectattr('done')|list|length %}
+  {% set overdue_count = works|rejectattr('done')|selectattr('status', 'equalto', 'overdue')|list|length %}
+  {% set due_soon = works|rejectattr('done')|rejectattr('status', 'equalto', 'overdue')|selectattr('status', 'in', ['due_today', 'soon'])|list|length %}
+  {% set pct = ((done_count / total) * 100)|round(0)|int if total > 0 else 0 %}
+  {% set circumference = 2 * 3.14159 * 40 %}
+  {% set dashoffset = circumference - (pct / 100 * circumference) %}
+
+  <div class="stats-row">
+    <div class="stat-card total">
+      <div class="stat-top">
+        <div class="stat-icon"><i data-lucide="files"></i></div>
+      </div>
+      <div class="stat-num">{{ total }}</div>
+      <div class="stat-label">Total Works</div>
+    </div>
+    <div class="stat-card done">
+      <div class="stat-top">
+        <div class="stat-progress">
+          <svg viewBox="0 0 88 88">
+            <circle class="track" cx="44" cy="44" r="40" />
+            <circle class="fill-ring" cx="44" cy="44" r="40"
+              stroke-dasharray="{{ circumference|round(2) }}"
+              stroke-dashoffset="{{ dashoffset|round(2) }}" />
+          </svg>
+          <span class="pct-text">{{ pct }}%</span>
+        </div>
+      </div>
+      <div class="stat-num" style="font-size:26px;">{{ done_count }} / {{ total }}</div>
+      <div class="stat-label">Completed</div>
+    </div>
+    <div class="stat-card overdue">
+      <div class="stat-top">
+        <div class="stat-icon"><i data-lucide="alert-triangle"></i></div>
+      </div>
+      <div class="stat-num">{{ overdue_count }}</div>
+      <div class="stat-label">Overdue</div>
+    </div>
+    <div class="stat-card upcoming">
+      <div class="stat-top">
+        <div class="stat-icon"><i data-lucide="clock-3"></i></div>
+      </div>
+      <div class="stat-num">{{ due_soon }}</div>
+      <div class="stat-label">Due Soon</div>
+    </div>
+  </div>
+
+  <section class="card upload-card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <h2><i data-lucide="upload-cloud"></i> Upload a work</h2>
+      </div>
+    </div>
+    <div class="upload-zone" id="dropZone">
+      <div class="upload-zone-content">
+        <div class="upload-zone-icon"><i data-lucide="file-up"></i></div>
+        <div class="upload-zone-text">Drag & drop files here, or <strong>click to browse</strong></div>
+        <div class="upload-zone-sub">Supports any file type</div>
+      </div>
+      <div class="upload-file-list" id="fileList"></div>
+    </div>
+    <form id="uploadForm" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+      <input type="file" name="files" id="fileInput" multiple hidden>
+      <label>
+        Subject
+        <select name="subject" required>
+          <option value="" disabled selected>Select subject</option>
+          {% for subject in subjects %}
+            <option value="{{ subject }}">{{ subject }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Work type
+        <select name="work_type" required>
+          <option value="" disabled selected>Select type</option>
+          {% for wt in work_types %}
+            <option value="{{ wt }}">{{ wt }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Deadline
+        <input type="date" name="deadline" required>
+      </label>
+      <button type="submit" id="uploadBtn"><i data-lucide="upload"></i> Upload &amp; file it</button>
+    </form>
+    <div class="progress-bar" id="progressBar"><div class="fill" id="progressFill"></div></div>
+    <div class="progress-info" id="progressInfo"><span id="progressPct">0%</span><span id="progressStatus">Uploading...</span></div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <h2><i data-lucide="list"></i> All works <span class="count">{{ total }}</span></h2>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-wrap">
+        <input type="text" class="search-box" id="searchBox" placeholder="Search works...">
+        <span class="search-shortcut">/</span>
+      </div>
+      <select class="filter-select" id="filterSubject">
+        <option value="">All subjects</option>
+        {% for s in subjects %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      </select>
+      <select class="filter-select" id="filterType">
+        <option value="">All types</option>
+        {% for wt in work_types %}<option value="{{ wt }}">{{ wt }}</option>{% endfor %}
+      </select>
+      <select class="filter-select" id="filterStatus">
+        <option value="">All statuses</option>
+        <option value="overdue">Overdue</option>
+        <option value="due_today">Due today</option>
+        <option value="soon">Due soon</option>
+        <option value="ok">On track</option>
+        <option value="done">Done</option>
+      </select>
+    </div>
+
+    {% if works %}
+    <div class="table-wrap">
+      <table id="worksTable">
+        <thead>
+          <tr>
+            <th style="width:36px"><input type="checkbox" id="selectAll" onclick="toggleSelectAll(this)"></th>
+            <th data-sort="name">Work <span class="sort-arrow"></span></th>
+            <th data-sort="subject">Subject <span class="sort-arrow"></span></th>
+            <th data-sort="type">Type <span class="sort-arrow"></span></th>
+            <th data-sort="deadline">Deadline <span class="sort-arrow"></span></th>
+            <th data-sort="days">Due in <span class="sort-arrow"></span></th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for work in works %}
+            <tr class="work-row {{ 'row-done' if work.done else '' }}"
+                data-name="{{ work.name|lower }}"
+                data-subject="{{ work.subject }}"
+                data-type="{{ work.work_type or '' }}"
+                data-status="{{ work.status }}"
+                data-deadline="{{ work.deadline.isoformat() }}"
+                data-days="{{ work.days_left }}"
+                data-relpath="{{ work.relpath }}">
+              <td><input type="checkbox" class="work-check" value="{{ work.relpath }}" onchange="updateBulkBar()"></td>
+              <td class="name {{ 'strike' if work.done else '' }}">
+                {{ work.name }}
+                {% if work.note %}<div class="note-text">{{ work.note }}</div>{% endif %}
+                <button class="note-toggle {{ 'has-note' if work.note }}" onclick="toggleNote(this)" title="Add note"><i data-lucide="pencil"></i></button>
+                <div class="note-panel">
+                  <textarea class="note-textarea" placeholder="Add a note...">{{ work.note }}</textarea>
+                  <button class="note-save" onclick="saveNote('{{ work.relpath|e }}', this)"><i data-lucide="save"></i> Save</button>
+                </div>
+              </td>
+              <td><span class="subject-tag"><i data-lucide="book-open"></i> {{ work.subject }}</span></td>
+              <td>{% if work.work_type %}<span class="type-tag"><i data-lucide="tag"></i> {{ work.work_type }}</span>{% else %}<span class="empty">&mdash;</span>{% endif %}</td>
+              <td>{{ work.deadline.strftime('%b %d, %Y') }}</td>
+              <td>
+                {% if work.done %}
+                  <span class="badge done"><i data-lucide="check"></i> Done</span>
+                {% elif work.status == 'overdue' %}
+                  <span class="badge overdue"><i data-lucide="alert-circle"></i> Overdue</span>
+                {% elif work.status == 'due_today' %}
+                  <span class="badge due-today"><i data-lucide="clock"></i> Due today</span>
+                {% elif work.status == 'soon' %}
+                  <span class="badge soon"><i data-lucide="clock"></i> {{ work.days_left }}d</span>
+                {% else %}
+                  <span class="badge ok"><i data-lucide="shield-check"></i> {{ work.days_left }}d</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="action-btns">
+                  {% if work.done %}
+                    <form action="{{ url_for('undone', relpath=work.relpath) }}" method="post">
+                      <button type="submit" class="undo-btn" title="Undo"><i data-lucide="rotate-ccw"></i></button>
+                    </form>
+                  {% else %}
+                    <form action="{{ url_for('done', relpath=work.relpath) }}" method="post">
+                      <button type="submit" class="done-btn" title="Mark done"><i data-lucide="check"></i></button>
+                    </form>
+                  {% endif %}
+                  <button class="icon-btn" title="Download" onclick="window.location='{{ url_for('download', relpath=work.relpath) }}'"><i data-lucide="download"></i></button>
+                  {% set img_exts = ('.png','.jpg','.jpeg','.gif','.webp','.svg','.bmp') %}
+                  {% if work.name.lower().endswith(img_exts) %}
+                    <button class="icon-btn" title="Preview" onclick="previewFile('{{ url_for('preview', relpath=work.relpath) }}')"><i data-lucide="eye"></i></button>
+                  {% endif %}
+                  <button class="icon-btn" title="Edit deadline" onclick="openDeadlineModal('{{ work.relpath|e }}', '{{ work.deadline.isoformat() }}')"><i data-lucide="calendar-clock"></i></button>
+                  <form action="{{ url_for('delete', relpath=work.relpath) }}" method="post" onsubmit="return confirm('Delete {{ work.name }}?')">
+                    <button type="submit" class="link-btn" title="Delete"><i data-lucide="trash-2"></i></button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="bulk-bar" id="bulkBar">
+      <div class="bulk-bar-info">
+        <i data-lucide="check-square"></i>
+        <span id="bulkCount">0 selected</span>
+      </div>
+      <div class="bulk-actions">
+        <form id="bulkDoneForm" action="{{ url_for('bulk_action') }}" method="post">
+          <input type="hidden" name="action" value="bulk_done">
+          <div id="bulkDoneInputs"></div>
+          <button type="submit" class="bulk-done-btn"><i data-lucide="check-circle-2"></i> Mark done</button>
+        </form>
+        <form id="bulkUndoneForm" action="{{ url_for('bulk_action') }}" method="post">
+          <input type="hidden" name="action" value="bulk_undone">
+          <div id="bulkUndoneInputs"></div>
+          <button type="submit" class="bulk-undone-btn"><i data-lucide="undo-2"></i> Undo</button>
+        </form>
+        <form id="bulkDeleteForm" action="{{ url_for('bulk_action') }}" method="post" onsubmit="return confirm('Delete selected items?')">
+          <input type="hidden" name="action" value="bulk_delete">
+          <div id="bulkDeleteInputs"></div>
+          <button type="submit" class="bulk-delete-btn"><i data-lucide="trash-2"></i> Delete</button>
+        </form>
+      </div>
+    </div>
+
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-icon"><i data-lucide="inbox"></i></div>
+        <p><strong>No works filed yet.</strong><br>Upload your first work above to get started.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <h2><i data-lucide="history"></i> Recent uploads</h2>
+      </div>
+    </div>
+    {% if moves %}
+      <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Subject</th><th>Type</th><th>Deadline</th><th>File</th></tr>
+        </thead>
+        <tbody>
+          {% for move in moves|reverse %}
+            <tr>
+              <td>{{ move['timestamp'] }}</td>
+              <td>{{ move['subject'] }}</td>
+              <td>{% if move.get('work_type') %}<span class="type-tag">{{ move['work_type'] }}</span>{% else %}<span class="empty">&mdash;</span>{% endif %}</td>
+              <td>{{ move['deadline'] }}</td>
+              <td class="name">{{ move['source'] }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-icon"><i data-lucide="upload-cloud"></i></div>
+        <p><strong>No uploads yet.</strong><br>Your upload history will appear here.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <footer class="footer">
+    <p><i data-lucide="heart"></i> Schoolwork Organizer &mdash; Stay organized, stay ahead</p>
+  </footer>
+
+  <div class="modal-overlay" id="deadlineModal">
+    <div class="modal">
+      <h3><i data-lucide="calendar-clock"></i> Edit Deadline</h3>
+      <form id="deadlineForm" method="post">
+        <label>
+          New deadline
+          <input type="date" name="new_deadline" id="deadlineInput" required>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" onclick="closeDeadlineModal()">Cancel</button>
+          <button type="submit"><i data-lucide="save"></i> Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="preview-overlay" id="previewOverlay">
+    <button class="close-preview" onclick="closePreview()"><i data-lucide="x"></i></button>
+    <img id="previewImg" src="" alt="Preview">
+  </div>
+
+  <div class="toast" id="toast">
+    <i data-lucide="check-circle-2"></i>
+    <span id="toastText"></span>
+  </div>
+
+  <button class="scroll-top" id="scrollTop" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Scroll to top">
+    <i data-lucide="arrow-up"></i>
+  </button>
+
+  <script>
+    lucide.createIcons();
+
+    // Theme
+    const theme = localStorage.getItem('theme') || 'light';
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeIcon();
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+      updateThemeIcon();
+    }
+    function updateThemeIcon() {
+      const btn = document.querySelector('.theme-toggle');
+      const t = document.documentElement.getAttribute('data-theme');
+      btn.innerHTML = t === 'dark' ? '<i data-lucide="sun"></i>' : '<i data-lucide="moon"></i>';
+      lucide.createIcons({ nodes: [btn] });
+    }
+
+    // Dismissible flash
+    function dismissFlash() {
+      const flash = document.getElementById('flashMsg');
+      if (flash) { flash.classList.add('dismissing'); setTimeout(() => flash.remove(), 300); }
+    }
+    const flashEl = document.getElementById('flashMsg');
+    if (flashEl) setTimeout(dismissFlash, 5000);
+
+    // Upload zone
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileList = document.getElementById('fileList');
+
+    dropZone.addEventListener('click', (e) => { if (e.target === dropZone || e.target.closest('.upload-zone-content')) fileInput.click(); });
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault(); dropZone.classList.remove('dragover');
+      fileInput.files = e.dataTransfer.files; showFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', () => showFiles(fileInput.files));
+
+    function showFiles(files) {
+      fileList.innerHTML = '';
+      Array.from(files).forEach(f => {
+        const chip = document.createElement('span');
+        chip.className = 'upload-file-chip';
+        chip.innerHTML = '<i data-lucide="file"></i> ' + f.name + ' <span class="remove-file" onclick="removeFile(this, \'' + f.name.replace(/'/g, "\\'") + '\')"><i data-lucide="x"></i></span>';
+        fileList.appendChild(chip);
+      });
+      lucide.createIcons({ nodes: fileList.querySelectorAll('.lucide') });
+    }
+    function removeFile(el, name) {
+      el.closest('.upload-file-chip').remove();
+      const dt = new DataTransfer();
+      Array.from(fileInput.files).forEach(f => { if (f.name !== name) dt.items.add(f); });
+      fileInput.files = dt.files;
+    }
+
+    // Upload with progress
+    document.getElementById('uploadForm').addEventListener('submit', function(e) {
+      if (fileInput.files.length === 0) { e.preventDefault(); return; }
+      e.preventDefault();
+      const form = this, data = new FormData(form);
+      const bar = document.getElementById('progressBar');
+      const fill = document.getElementById('progressFill');
+      const info = document.getElementById('progressInfo');
+      const pctEl = document.getElementById('progressPct');
+      const statusEl = document.getElementById('progressStatus');
+      const uploadBtn = document.getElementById('uploadBtn');
+      bar.style.display = 'block'; info.classList.add('visible'); fill.style.width = '0%';
+      uploadBtn.disabled = true; uploadBtn.innerHTML = '<i data-lucide="loader-2"></i> Uploading...';
+      lucide.createIcons({ nodes: [uploadBtn.querySelectorAll('.lucide')] });
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', form.action);
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.upload.onprogress = function(ev) {
+        if (ev.lengthComputable) {
+          const p = Math.round(ev.loaded / ev.total * 100);
+          fill.style.width = p + '%'; pctEl.textContent = p + '%';
+        }
+      };
+      xhr.onload = function() {
+        fill.style.width = '100%'; pctEl.textContent = '100%'; statusEl.textContent = 'Done!';
+        setTimeout(() => { window.location.reload(); }, 500);
+      };
+      xhr.onerror = function() {
+        bar.style.display = 'none'; info.classList.remove('visible');
+        uploadBtn.disabled = false; uploadBtn.innerHTML = '<i data-lucide="upload"></i> Upload & file it';
+        lucide.createIcons({ nodes: [uploadBtn.querySelectorAll('.lucide')] });
+        showToast('Upload failed');
+      };
+      xhr.send(data);
+    });
+
+    // Search & filter
+    function searchFilter() {
+      const q = document.getElementById('searchBox').value.toLowerCase();
+      const sub = document.getElementById('filterSubject').value;
+      const typ = document.getElementById('filterType').value;
+      const stat = document.getElementById('filterStatus').value;
+      document.querySelectorAll('.work-row').forEach(row => {
+        let show = true;
+        if (q && !row.dataset.name.includes(q)) show = false;
+        if (sub && row.dataset.subject !== sub) show = false;
+        if (typ && row.dataset.type !== typ) show = false;
+        if (stat && row.dataset.status !== stat) show = false;
+        row.style.display = show ? '' : 'none';
+      });
+    }
+    document.getElementById('searchBox').addEventListener('input', searchFilter);
+    document.getElementById('filterSubject').addEventListener('change', searchFilter);
+    document.getElementById('filterType').addEventListener('change', searchFilter);
+    document.getElementById('filterStatus').addEventListener('change', searchFilter);
+
+    // Sort
+    let sortCol = '', sortAsc = true;
+    document.querySelectorAll('th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.dataset.sort;
+        if (sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = true; }
+        document.querySelectorAll('th[data-sort]').forEach(t => t.classList.remove('active'));
+        th.classList.add('active');
+        document.querySelectorAll('th .sort-arrow').forEach(s => s.textContent = '');
+        th.querySelector('.sort-arrow').textContent = sortAsc ? ' \u25B2' : ' \u25BC';
+        const tbody = document.querySelector('#worksTable tbody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.sort((a, b) => {
+          let va, vb;
+          if (col === 'name') { va = a.dataset.name; vb = b.dataset.name; }
+          else if (col === 'subject') { va = a.dataset.subject.toLowerCase(); vb = b.dataset.subject.toLowerCase(); }
+          else if (col === 'type') { va = a.dataset.type.toLowerCase(); vb = b.dataset.type.toLowerCase(); }
+          else if (col === 'deadline') { va = a.dataset.deadline; vb = b.dataset.deadline; }
+          else if (col === 'days') { va = parseInt(a.dataset.days); vb = parseInt(b.dataset.days); }
+          if (va < vb) return sortAsc ? -1 : 1;
+          if (va > vb) return sortAsc ? 1 : -1;
+          return 0;
+        });
+        rows.forEach(r => tbody.appendChild(r));
+      });
+    });
+
+    // Bulk select
+    function toggleSelectAll(cb) {
+      document.querySelectorAll('.work-check').forEach(c => { c.checked = cb.checked; });
+      updateBulkBar();
+    }
+    function updateBulkBar() {
+      const checked = document.querySelectorAll('.work-check:checked');
+      const count = checked.length;
+      document.getElementById('bulkCount').textContent = count + ' selected';
+      document.getElementById('bulkBar').classList.toggle('visible', count > 0);
+      ['bulkDoneInputs', 'bulkUndoneInputs', 'bulkDeleteInputs'].forEach(id => {
+        const div = document.getElementById(id); div.innerHTML = '';
+        checked.forEach(c => {
+          const inp = document.createElement('input');
+          inp.type = 'hidden'; inp.name = 'selected'; inp.value = c.value;
+          div.appendChild(inp);
+        });
+      });
+    }
+
+    // Notes
+    function toggleNote(btn) { btn.nextElementSibling.classList.toggle('open'); }
+    function saveNote(relpath, btn) {
+      const textarea = btn.previousElementSibling;
+      const form = new FormData(); form.append('note', textarea.value);
+      fetch('/note/' + relpath, { method: 'POST', body: form, headers: {'X-Requested-With': 'XMLHttpRequest'} })
+        .then(r => r.json()).then(() => showToast('Note saved'));
+    }
+
+    // Modal
+    function openDeadlineModal(relpath, currentDeadline) {
+      const form = document.getElementById('deadlineForm');
+      form.action = '/edit-deadline/' + relpath;
+      document.getElementById('deadlineInput').value = currentDeadline;
+      document.getElementById('deadlineModal').classList.add('active');
+    }
+    function closeDeadlineModal() { document.getElementById('deadlineModal').classList.remove('active'); }
+    document.getElementById('deadlineModal').addEventListener('click', function(e) { if (e.target === this) closeDeadlineModal(); });
+
+    // Preview
+    function previewFile(url) {
+      document.getElementById('previewImg').src = url;
+      document.getElementById('previewOverlay').classList.add('active');
+    }
+    function closePreview() {
+      document.getElementById('previewOverlay').classList.remove('active');
+      setTimeout(() => { document.getElementById('previewImg').src = ''; }, 300);
+    }
+    document.getElementById('previewOverlay').addEventListener('click', function(e) { if (e.target === this) closePreview(); });
+
+    // Toast
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      t.classList.remove('visible'); void t.offsetWidth; t.classList.add('visible');
+      setTimeout(() => t.classList.remove('visible'), 3000);
+    }
+
+    // Scroll to top
+    window.addEventListener('scroll', () => {
+      document.getElementById('scrollTop').classList.toggle('visible', window.scrollY > 400);
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && document.activeElement.tagName !== 'SELECT') {
+        e.preventDefault(); document.getElementById('searchBox').focus();
+      }
+      if (e.key === 'Escape') {
+        closeDeadlineModal(); closePreview();
+        document.getElementById('searchBox').blur();
+      }
+    });
+
+    // Deadline notifications
+    function checkDeadlines() {
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'default') Notification.requestPermission();
+      document.querySelectorAll('.work-row').forEach(row => {
+        if (row.dataset.status === 'due_today' && Notification.permission === 'granted') {
+          new Notification('Schoolwork Organizer', { body: row.dataset.name + ' is due today!' });
+        }
+      });
+    }
+    checkDeadlines();
+  </script>
+</body>
+</html>

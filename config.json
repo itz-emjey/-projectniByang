@@ -1,0 +1,17 @@
+{
+  "schoolwork_root": "C:/Users/Administrator/Desktop/projectniByang/Schoolwork",
+  "port": 5000,
+  "max_upload_mb": 50,
+  "subjects": [
+    "Computer programming",
+    "Araling Panlipunan",
+    "Values education",
+    "MAPEH",
+    "Science",
+    "English",
+    "Robotics",
+    "Filipino",
+    "Math"
+  ],
+  "work_types": ["Seatwork", "Project", "Reviewer", "Quiz", "Exam", "Homework", "Others"]
+}

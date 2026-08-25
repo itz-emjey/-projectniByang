@@ -1,0 +1,110 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar - Schoolwork Organizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <h1><i data-lucide="graduation-cap"></i> Schoolwork Organizer</h1>
+      <div class="header-subtitle">Track, organize and never miss a deadline</div>
+      <div class="header-date"><i data-lucide="calendar" style="width:12px;height:12px;display:inline;vertical-align:-2px;"></i> {{ today.strftime('%A, %B %d, %Y') }}</div>
+    </div>
+    <nav class="nav-links">
+      <a href="{{ url_for('index') }}"><i data-lucide="layout-dashboard"></i> <span>Dashboard</span></a>
+      <a href="{{ url_for('calendar_view') }}" class="active-nav"><i data-lucide="calendar-days"></i> <span>Calendar</span></a>
+      <a href="{{ url_for('export') }}"><i data-lucide="download"></i> <span>Export</span></a>
+      <button class="theme-toggle" onclick="toggleTheme()" title="Toggle dark mode"><i data-lucide="moon"></i></button>
+    </nav>
+  </header>
+
+  {% set prev_month = month - 1 if month > 1 else 12 %}
+  {% set prev_year = year - 1 if month == 1 else year %}
+  {% set next_month = month + 1 if month < 12 else 1 %}
+  {% set next_year = year + 1 if month == 12 else year %}
+
+  <div class="cal-nav">
+    <a href="{{ url_for('calendar_view', month=prev_month, year=prev_year) }}"><i data-lucide="chevron-left"></i></a>
+    <h3>{{ month_names[month - 1] }} {{ year }}</h3>
+    {% if not (year == today.year and month == today.month) %}
+      <a class="today-btn" href="{{ url_for('calendar_view') }}">Today</a>
+    {% endif %}
+    <a href="{{ url_for('calendar_view', month=next_month, year=next_year) }}"><i data-lucide="chevron-right"></i></a>
+  </div>
+
+  <section class="card">
+    <div class="cal-grid">
+      <div class="cal-header">Mon</div>
+      <div class="cal-header">Tue</div>
+      <div class="cal-header">Wed</div>
+      <div class="cal-header">Thu</div>
+      <div class="cal-header">Fri</div>
+      <div class="cal-header">Sat</div>
+      <div class="cal-header">Sun</div>
+
+      {% for i in range(first_weekday) %}
+        <div class="cal-day other-month"><span class="day-num">&nbsp;</span></div>
+      {% endfor %}
+
+      {% for day in range(1, days_in_month + 1) %}
+        {% set is_today = (year == today.year and month == today.month and day == today.day) %}
+        <div class="cal-day {{ 'today' if is_today }}">
+          <span class="day-num">{{ day }}</span>
+          {% if day in events %}
+            {% for w in events[day] %}
+              <div class="cal-event {{ 'done' if w.done else w.status }}" title="{{ w.name }} ({{ w.subject }})">
+                <i data-lucide="{% if w.done %}check-circle{% elif w.status == 'overdue' %}alert-circle{% elif w.status == 'due_today' %}clock{% elif w.status == 'soon' %}clock{% else %}shield-check{% endif %}"></i>
+                {{ w.name }}
+              </div>
+            {% endfor %}
+          {% endif %}
+        </div>
+      {% endfor %}
+
+      {% set total_cells = first_weekday + days_in_month %}
+      {% set remaining = (7 - (total_cells % 7)) % 7 %}
+      {% for i in range(remaining) %}
+        <div class="cal-day other-month"><span class="day-num">&nbsp;</span></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <footer class="footer">
+    <p><i data-lucide="heart"></i> Schoolwork Organizer &mdash; Stay organized, stay ahead</p>
+  </footer>
+
+  <button class="scroll-top" id="scrollTop" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Scroll to top">
+    <i data-lucide="arrow-up"></i>
+  </button>
+
+  <script>
+    lucide.createIcons();
+    const theme = localStorage.getItem('theme') || 'light';
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeIcon();
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+      updateThemeIcon();
+    }
+    function updateThemeIcon() {
+      const btn = document.querySelector('.theme-toggle');
+      const t = document.documentElement.getAttribute('data-theme');
+      btn.innerHTML = t === 'dark' ? '<i data-lucide="sun"></i>' : '<i data-lucide="moon"></i>';
+      lucide.createIcons({ nodes: [btn] });
+    }
+    window.addEventListener('scroll', () => {
+      document.getElementById('scrollTop').classList.toggle('visible', window.scrollY > 400);
+    });
+  </script>
+</body>
+</html>
